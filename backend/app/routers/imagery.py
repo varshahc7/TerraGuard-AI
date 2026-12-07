@@ -148,10 +148,21 @@ async def upload_imagery(
         db.commit()
         db.refresh(scene)
     except Exception:
-        db.rollback()
-        if os.path.exists(dest_path):
-            os.remove(dest_path)
-        raise
+    db.rollback()
+
+    if os.path.exists(dest_path):
+        os.remove(dest_path)
+
+    thumb_path = os.path.join(
+        settings.STORAGE_DIR,
+        "imagery",
+        f"thumb_{Path(dest_path).stem}.jpg"
+    )
+
+    if os.path.exists(thumb_path):
+        os.remove(thumb_path)
+
+    raise
     finally:
         await file.close()
 
