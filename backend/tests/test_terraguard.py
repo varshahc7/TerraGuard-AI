@@ -197,3 +197,31 @@ def test_reports_export():
     assert pdf_res.status_code == 200
     assert pdf_res.headers["content-type"] == "application/pdf"
     assert len(pdf_res.content) > 500
+
+def test_admin_settings_are_persisted_and_role_protected():
+    admin_login = client.post("/api/auth/login", json={
+        "email": "admin@terraguard.gov.in",
+        "password": "Admin@123"
+    })
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    current = client.get("/api/settings", headers=admin_headers)
+    assert current.status_code == 200
+    payload = current.json()
+    payload["detection_threshold_ndvi"] = 0.37
+
+    update = client.put("/api/settings", json=payload, headers=admin_headers)
+    assert update.status_code == 200
+    assert update.json()["detection_threshold_ndvi"] == pytest.approx(0.37)
+
+    reloaded = client.get("/api/settings", headers=admin_headers)
+    assert reloaded.status_code == 200
+    assert reloaded.json()["detection_threshold_ndvi"] == pytest.approx(0.37)
+
+    officer_login = client.post("/api/auth/login", json={
+        "email": "officer@terraguard.gov.in",
+        "password": "Officer@123"
+    })
+    officer_headers = {"Authorization": f"Bearer {officer_login.json()['access_token']}"}
+    forbidden = client.put("/api/settings", json=payload, headers=officer_headers)
+    assert forbidden.status_code == 403
