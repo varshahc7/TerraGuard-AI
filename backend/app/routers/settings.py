@@ -1,3 +1,4 @@
+import json
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from typing import List
@@ -9,33 +10,73 @@ from app.config import settings
 
 router = APIRouter(prefix="/api/settings", tags=["System Settings & Audit"])
 
+DEFAULT_SETTINGS = {
+    "detection_threshold_ndvi": 0.22,
+    "detection_threshold_ndbi": 0.18,
+    "min_change_area_sqm": 120.0,
+    "risk_weight_boundary": 40.0,
+    "risk_weight_area": 30.0,
+    "risk_weight_persistence": 30.0,
+    "auto_alert_high_risk": True,
+    "copernicus_enabled": settings.COPERNICUS_ENABLED,
+    "demo_mode": settings.DEMO_MODE,
+}
+
+
+def _serialize_settings(db: Session) -> SystemSettingsSchema:
+    stored = {}
+    for item in db.query(SystemSetting).all():
+        try:
+            stored[item.key] = json.loads(item.value)
+        except (TypeError, ValueError):
+            # Retain compatibility with settings written by older versions.
+            stored[item.key] = item.value
+    return SystemSettingsSchema(**{**DEFAULT_SETTINGS, **stored})
+
+
 @router.get("", response_model=SystemSettingsSchema)
-def get_system_settings(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
-    return SystemSettingsSchema(
-        detection_threshold_ndvi=0.22,
-        detection_threshold_ndbi=0.18,
-        min_change_area_sqm=120.0,
-        risk_weight_boundary=40.0,
-        risk_weight_area=30.0,
-        risk_weight_persistence=30.0,
-        auto_alert_high_risk=True,
-        copernicus_enabled=settings.COPERNICUS_ENABLED,
-        demo_mode=settings.DEMO_MODE
-    )
+def get_system_settings(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    return _serialize_settings(db)
+
 
 @router.put("", response_model=SystemSettingsSchema)
 def update_system_settings(
     req: SystemSettingsSchema,
     db: Session = Depends(get_db),
-    current_user = Depends(require_roles(["ADMIN"]))
+    current_user=Depends(require_roles(["ADMIN"])),
 ):
-    log_audit(db, current_user.email, "UPDATE_SETTINGS", "SYSTEM_SETTINGS", "1", "Updated detection thresholds and weights")
-    return req
+    # SystemSetting.value is a string column; JSON preserves numeric and boolean types.
+    for key, value in req.model_dump().items():
+        setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
+        if setting is None:
+            setting = SystemSetting(key=key, value=json.dumps(value))
+            db.add(setting)
+        else:
+            setting.value = json.dumps(value)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    log_audit(
+        db,
+        current_user.email,
+        "UPDATE_SETTINGS",
+        "SYSTEM_SETTINGS",
+        "1",
+        "Updated detection thresholds and weights",
+    )
+    return _serialize_settings(db)
+
 
 @router.get("/audit-logs", response_model=List[AuditLogResponse])
 def get_audit_logs(
     db: Session = Depends(get_db),
-    current_user = Depends(require_roles(["ADMIN"]))
+    current_user=Depends(require_roles(["ADMIN"])),
 ):
     logs = db.query(AuditLog).order_by(AuditLog.timestamp.desc()).limit(100).all()
-    return [AuditLogResponse.model_validate(l) for l in logs]
+    return [AuditLogResponse.model_validate(item) for item in logs]
