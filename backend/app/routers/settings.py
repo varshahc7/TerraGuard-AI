@@ -1,3 +1,4 @@
+import json
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from typing import List
@@ -23,12 +24,14 @@ DEFAULT_SETTINGS = {
 
 
 def _serialize_settings(db: Session) -> SystemSettingsSchema:
-    stored = {
-        item.key: item.value
-        for item in db.query(SystemSetting).all()
-    }
-    values = {**DEFAULT_SETTINGS, **stored}
-    return SystemSettingsSchema(**values)
+    stored = {}
+    for item in db.query(SystemSetting).all():
+        try:
+            stored[item.key] = json.loads(item.value)
+        except (TypeError, ValueError):
+            # Retain compatibility with settings written by older versions.
+            stored[item.key] = item.value
+    return SystemSettingsSchema(**{**DEFAULT_SETTINGS, **stored})
 
 
 @router.get("", response_model=SystemSettingsSchema)
@@ -45,14 +48,14 @@ def update_system_settings(
     db: Session = Depends(get_db),
     current_user=Depends(require_roles(["ADMIN"])),
 ):
-    values = req.model_dump()
-    for key, value in values.items():
+    # SystemSetting.value is a string column; JSON preserves numeric and boolean types.
+    for key, value in req.model_dump().items():
         setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
         if setting is None:
-            setting = SystemSetting(key=key, value=value)
+            setting = SystemSetting(key=key, value=json.dumps(value))
             db.add(setting)
         else:
-            setting.value = value
+            setting.value = json.dumps(value)
     try:
         db.commit()
     except Exception:
