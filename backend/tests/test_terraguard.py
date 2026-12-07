@@ -207,21 +207,29 @@ def test_admin_settings_are_persisted_and_role_protected():
 
     current = client.get("/api/settings", headers=admin_headers)
     assert current.status_code == 200
+    original_threshold = current.json()["detection_threshold_ndvi"]
     payload = current.json()
     payload["detection_threshold_ndvi"] = 0.37
 
-    update = client.put("/api/settings", json=payload, headers=admin_headers)
-    assert update.status_code == 200
-    assert update.json()["detection_threshold_ndvi"] == pytest.approx(0.37)
+    try:
+        update = client.put("/api/settings", json=payload, headers=admin_headers)
+        assert update.status_code == 200
+        assert update.json()["detection_threshold_ndvi"] == pytest.approx(0.37)
 
-    reloaded = client.get("/api/settings", headers=admin_headers)
-    assert reloaded.status_code == 200
-    assert reloaded.json()["detection_threshold_ndvi"] == pytest.approx(0.37)
+        reloaded = client.get("/api/settings", headers=admin_headers)
+        assert reloaded.status_code == 200
+        assert reloaded.json()["detection_threshold_ndvi"] == pytest.approx(0.37)
 
-    officer_login = client.post("/api/auth/login", json={
-        "email": "officer@terraguard.gov.in",
-        "password": "Officer@123"
-    })
-    officer_headers = {"Authorization": f"Bearer {officer_login.json()['access_token']}"}
-    forbidden = client.put("/api/settings", json=payload, headers=officer_headers)
-    assert forbidden.status_code == 403
+        officer_login = client.post("/api/auth/login", json={
+            "email": "officer@terraguard.gov.in",
+            "password": "Officer@123"
+        })
+        officer_headers = {"Authorization": f"Bearer {officer_login.json()['access_token']}"}
+        forbidden = client.put("/api/settings", json=payload, headers=officer_headers)
+        assert forbidden.status_code == 403
+    finally:
+        # Keep this integration test from changing settings for other tests or local runs.
+        restored_payload = client.get("/api/settings", headers=admin_headers).json()
+        restored_payload["detection_threshold_ndvi"] = original_threshold
+        restored = client.put("/api/settings", json=restored_payload, headers=admin_headers)
+        assert restored.status_code == 200
