@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     COPERNICUS_ENABLED: bool = False
 
     DEMO_MODE: bool = True
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     @model_validator(mode="after")
     def ensure_signing_key(self):

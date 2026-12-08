@@ -93,7 +93,7 @@ All API routes are under `/api`; most require `Authorization: Bearer <token>`.
 | `/api/users` | list/create users, list active users, toggle account status |
 | `/api/settings` | get/update settings, admin audit-log query |
 
-`POST /api/analysis/levir/predict` accepts JSON with `earlier_scene_id`, `later_scene_id`, and optional `threshold` (0–1). The upload alternative accepts multipart `earlier_file`, `later_file`, and optional `threshold`, `zone_id`, and `generate_alert`. Successful predictions return model metadata, dimensions, changed-pixel counts and percentage, and `/storage/masks/...` URLs for the mask and overlay. The output is explicitly labelled potential building change and requires human verification.
+`POST /api/analysis/levir/predict` accepts JSON with `earlier_scene_id`, `later_scene_id`, and optional `threshold` (0–1). The upload alternative accepts multipart `earlier_file`, `later_file`, and optional `threshold`, `zone_id`, and `generate_alert`. Client filesystem paths are not accepted; use registered scene IDs. Uploads validate JPG/PNG/TIFF contents and enforce a 20 MB per-file limit. Successful predictions return model metadata, dimensions, changed-pixel counts and percentage, and `/storage/masks/...` URLs for the mask and overlay. The output is explicitly labelled potential building change and requires human verification.
 
 ## LEVIR-CD+ model
 
@@ -128,7 +128,7 @@ The backend tests cover health/auth, spatial and risk helpers, dashboard/alert/r
 - Settings GET values are hard-coded, and the update endpoint logs an audit event but does not persist settings.
 - Temporal trend helpers exist, but the pipeline does not robustly match a candidate to the same spatial feature across separate runs.
 - The comparison library uses a generated demo mask unless a saved alert mask is selected. The map background is a third-party street-map tileset, not satellite imagery.
-- Review authorization and data-access scoping need production hardening. Prediction by filesystem path, upload size/content validation, broad CORS, localStorage token storage, and export download authentication should be reviewed before deployment.
+- Review authorization and data-access scoping need production hardening. JWT storage in localStorage and export download authentication should still be reviewed before deployment. Browser CORS origins are configured through the comma-separated `CORS_ORIGINS` environment setting.
 - The Compose PostGIS service is optional and is not connected to the default SQLite configuration.
 
 ## Repository hygiene

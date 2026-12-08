@@ -74,3 +74,32 @@ def test_levir_prediction_upload_returns_model_artifacts(tmp_path):
         ):
             artifact_path = storage_root / artifact_url.removeprefix("/storage/")
             artifact_path.unlink(missing_ok=True)
+
+
+def test_levir_prediction_rejects_client_supplied_filesystem_paths():
+    with TestClient(app) as client:
+        login = client.post("/api/auth/login", json={
+            "email": "officer@terraguard.gov.in", "password": "Officer@123"
+        })
+        assert login.status_code == 200, login.text
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        response = client.post("/api/analysis/levir/predict", headers=headers, json={
+            "earlier_image_path": "/etc/passwd", "later_image_path": "/etc/hosts"
+        })
+        assert response.status_code == 400
+        assert "scene_id" in response.json()["detail"]
+
+
+def test_levir_upload_rejects_unsupported_extension():
+    with TestClient(app) as client:
+        login = client.post("/api/auth/login", json={
+            "email": "officer@terraguard.gov.in", "password": "Officer@123"
+        })
+        assert login.status_code == 200, login.text
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        response = client.post("/api/analysis/levir/predict-upload", headers=headers, files={
+            "earlier_file": ("earlier.svg", b"<svg/>", "image/svg+xml"),
+            "later_file": ("later.png", b"not-an-image", "image/png"),
+        })
+        assert response.status_code == 400
+
